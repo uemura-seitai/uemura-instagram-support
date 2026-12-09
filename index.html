@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#527760">
+  <meta name="description" content="うえむら整体院のInstagram投稿準備をスマホで行うサポートアプリ">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Instagram投稿サポート｜うえむら整体院</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><p class="eyebrow">INSTAGRAM POST SUPPORT</p><h1>うえむら整体院 <span>投稿サポート</span></h1></div>
+    <div class="quick-links"><a class="button secondary" href="https://chatgpt.com/c/6ab529bc-733c-83e8-9699-6bc6e390bbae" target="_blank" rel="noopener">ChatGPTを開く ↗</a><a class="button secondary" href="https://apps.apple.com/jp/app/edits-video-editor/id6738967378" target="_blank" rel="noopener">Editsを開く ↗</a></div>
+  </header>
+  <main class="layout">
+    <aside class="sidebar" aria-label="テーマ一覧"><div class="sidebar-head"><h2>テーマ一覧</h2><span>30</span></div><label class="search-label" for="themeSearch">テーマを検索</label><input id="themeSearch" type="search" placeholder="症状・ツボ・番号" autocomplete="off"><nav id="themeList" class="theme-list" aria-label="30テーマ"></nav></aside>
+    <section class="content">
+      <section class="selected-card" aria-live="polite"><p class="eyebrow" id="selectedNumber">テーマを選択</p><h2 id="selectedTitle">左の一覧からテーマを選んでください</h2><div class="tags"><span id="symptomTag"></span><span id="pointTag"></span></div></section>
+      <nav class="tabs" aria-label="投稿形式"><button class="tab active" data-mode="textbook" aria-selected="true">ミニ教科書</button><button class="tab" data-mode="acupoint" aria-selected="false">ツボリール</button><button class="tab" data-mode="clinic" aria-selected="false">院紹介リール</button></nav>
+      <section id="textbookPanel" class="panel"><div class="panel-heading"><div><p class="eyebrow">10 PAGE CAROUSEL</p><h2>ミニ教科書の制作指示書</h2></div><button id="copyTextbook" class="button">指示書をコピー</button></div><p class="help">選んだテーマと既存の10ページ構成・制作ルールを含む指示書を作成します。ChatGPTで内容を確認しながら画像案、キャプション、ハッシュタグを作成してください。</p><textarea id="textbookPrompt" class="prompt" readonly aria-label="ミニ教科書制作指示書" placeholder="テーマを選択すると指示書が表示されます"></textarea><div class="prompt-actions"><button id="copyTextbookBottom" class="button">指示書をコピー</button><a class="button secondary" href="https://chatgpt.com/c/6ab529bc-733c-83e8-9699-6bc6e390bbae" target="_blank" rel="noopener">ChatGPTを開く ↗</a></div><p id="copyStatus" class="status" role="status"></p></section>
+      <section id="reelPanel" class="panel" hidden><div class="panel-heading"><div><p class="eyebrow" id="reelEyebrow">CANVA REEL</p><h2 id="reelHeading">ツボリール</h2></div></div><p id="reelHelp" class="help"></p><div class="reel-info"><div><span>テーマ</span><strong id="reelTheme"></strong></div><div id="reelPointRow"><span>対応するツボ</span><strong id="reelPoint"></strong></div><div><span>制作</span><strong>Canvaで動画を制作</strong></div></div><h3>ChatGPTへの依頼文</h3><textarea id="reelPrompt" class="prompt reel-prompt" readonly aria-label="リール投稿文作成依頼"></textarea><div class="prompt-actions"><button id="copyReel" class="button">依頼文をコピー</button><a class="button secondary" href="https://chatgpt.com/c/6ab529bc-733c-83e8-9699-6bc6e390bbae" target="_blank" rel="noopener">ChatGPTを開く ↗</a><a class="button secondary" href="https://apps.apple.com/jp/app/edits-video-editor/id6738967378" target="_blank" rel="noopener">Editsを開く ↗</a></div><p id="reelCopyStatus" class="status" role="status"></p></section>
+      <footer>投稿準備用の静的アプリです。入力内容は保存・送信されません。</footer>
+    </section>
+  </main>
+  <script src="pair-master.js"></script><script src="app.js"></script>
+</body>
+</html>
