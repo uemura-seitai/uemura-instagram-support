@@ -19,6 +19,7 @@
   const design = '既存の固定テンプレートを使用する前提。全10枚、01→10の順序を維持。1080×1350px、1ページ1枚の縦型画像。白ベース、淡い生成り、やさしい緑、広い余白。各ページで番号、タイトル、本文、予約済みイラスト領域、下部ボックス、フッターの位置とデザインを変えない。テーマごとのレイアウト変更、独自装飾の追加、文字領域へのイラスト配置をしない。08の右側イラスト枠を維持。10ページ目の人物枠は既存の院長イラストのみを使い、新しい人物画像を生成・追加しない。文章が収まらない場合は短く書き直し、文字を極端に小さくしない。';
   const STATUS_KEY = 'uemura-instagram-support-status-v1';
   const CLINIC_THEME_KEY = 'uemura-instagram-support-clinic-theme-v1';
+  const PROMPT_EDITS_KEY = 'uemura-instagram-support-textbook-prompt-edits-v1';
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let selected = 0;
   let completion = Object.fromEntries(themes.map(theme => [theme.pair_id, {textbook:false, acupoint:false}]));
@@ -30,6 +31,11 @@
     }));
   } catch (_) {}
   try { $('clinicTheme').value = localStorage.getItem(CLINIC_THEME_KEY) || ''; } catch (_) {}
+  let promptOverrides = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROMPT_EDITS_KEY) || '{}');
+    promptOverrides = Object.fromEntries(themes.flatMap(theme => typeof saved[theme.pair_id] === 'string' ? [[theme.pair_id, saved[theme.pair_id]]] : []));
+  } catch (_) {}
   function textbookPrompt(theme, index) {
     const body = sections.map((item, i) => `${String(i + 1).padStart(2, '0')}｜${item[0]}\n役割：${item[1]}\n既存テンプレートの入力項目：${item[2]}`).join('\n\n');
     return `うえむら整体院のInstagram「ミニ教科書」投稿を、次のテーマで制作してください。
@@ -74,7 +80,7 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     const clinic = mode === 'clinic';
     return clinic
       ? `うえむら整体院のInstagram院紹介・施術風景リール用の投稿文を作成してください。\n\n投稿テーマ：${theme.theme}\n\nCanvaで動画を制作する運用です。動画の編集や解析の提案は不要です。入力したテーマをもとに、自然なキャプションとハッシュタグをちょうど5個作ってください。施設名は「うえむら整体院」と表記し、医療上の断定・診断・治癒保証は避けてください。院内情報など不明な事実は創作せず、確認が必要な箇所として示してください。`
-      : `うえむら整体院のInstagram症状別ツボリール用の投稿文を作成してください。\n\nテーマ：${theme.theme}\n症状ラベル：${theme.symptom_label}\n対応するツボ：${theme.acupoint}\n\nCanvaで動画を制作する運用です。動画の編集や解析の提案は不要です。ツボの場所を誤解なく伝える短いテロップ案（冒頭の引き、場所、押し方、注意、締め）、自然なキャプション、ハッシュタグをちょうど5個作ってください。ツボの位置や効能を断定・誇張せず、治癒保証をしないでください。症状が強い場合や悪化する場合は医療機関への相談を優先する表現にしてください。施設名は「うえむら整体院」と表記してください。`;
+      : `うえむら整体院のInstagram症状別ツボリール用の投稿文を作成してください。\n\nテーマ：${theme.theme}\n症状ラベル：${theme.symptom_label}\n対応するツボ：${theme.acupoint}\n\nCanvaで動画を制作する運用です。動画の編集や解析の提案は不要です。自然なキャプションとハッシュタグをちょうど5個作ってください。ツボの位置や効能を断定・誇張せず、治癒保証をしないでください。症状が強い場合や悪化する場合は医療機関への相談を優先する表現にしてください。施設名は「うえむら整体院」と表記してください。`;
   }
   function renderList(filter = '') {
     const query = filter.trim().toLocaleLowerCase();
@@ -98,7 +104,7 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     $('selectedTitle').textContent = theme.theme;
     $('symptomTag').textContent = `症状：${theme.symptom_label}`;
     $('pointTag').textContent = `対応するツボ：${theme.acupoint}`;
-    $('textbookPrompt').value = textbookPrompt(theme, selected);
+    $('textbookPrompt').value = Object.prototype.hasOwnProperty.call(promptOverrides, theme.pair_id) ? promptOverrides[theme.pair_id] : textbookPrompt(theme, selected);
     updateReelPrompt();
   }
   let mode = 'textbook';
@@ -131,6 +137,24 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     catch (_) { status.textContent = '自動コピーできませんでした。文章を選択してコピーしてください。'; const area = statusId === 'copyStatus' ? $('textbookPrompt') : $('reelPrompt'); area.focus(); area.select(); }
   }
   $('themeSearch').addEventListener('input', event => renderList(event.target.value));
+  $('textbookPrompt').addEventListener('input', event => {
+    const pairId = themes[selected].pair_id;
+    promptOverrides[pairId] = event.target.value;
+    try { localStorage.setItem(PROMPT_EDITS_KEY, JSON.stringify(promptOverrides)); }
+    catch (_) { $('copyStatus').textContent = '編集内容をこの端末に保存できませんでした。ストレージの空き容量を確認してください。'; }
+  });
+  $('resetTextbookPrompt').addEventListener('click', () => {
+    const theme = themes[selected], previous = promptOverrides[theme.pair_id];
+    delete promptOverrides[theme.pair_id];
+    try { localStorage.setItem(PROMPT_EDITS_KEY, JSON.stringify(promptOverrides)); }
+    catch (_) {
+      if (previous !== undefined) promptOverrides[theme.pair_id] = previous;
+      $('copyStatus').textContent = '元の指示書を保存できませんでした。編集内容は保持しています。';
+      return;
+    }
+    $('textbookPrompt').value = textbookPrompt(theme, selected);
+    $('copyStatus').textContent = `Theme${theme.pair_id}の指示書を元の内容に戻しました。`;
+  });
   $('clinicTheme').addEventListener('input', event => {
     try { localStorage.setItem(CLINIC_THEME_KEY, event.target.value); } catch (_) {}
     if (mode === 'clinic') updateReelPrompt();
