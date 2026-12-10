@@ -16,10 +16,13 @@
     ['うえむら整体院の紹介・相談導線', '院紹介キャッチ、説明文、院情報、相談導線、無料体験案内', '院紹介キャッチ・説明文・院情報カード・相談導線・無料体験案内']
   ];
   const prohibited = '医療上の断定や診断、治癒保証（「必ず治る」「完治する」等）、受診を遅らせる表現を使わない。医学的事実を創作しない。強い症状・危険な兆候では医療機関への相談を優先する。セルフケアを治療の代替として勧めない。';
-  const design = '既存の固定テンプレートを使用する前提。全10枚、01→10の順序を維持。1080×1350px、1ページ1枚の縦型画像。白ベース、淡い生成り、やさしい緑、広い余白。各ページで番号、タイトル、本文、予約済みイラスト領域、下部ボックス、フッターの位置とデザインを変えない。テーマごとのレイアウト変更、独自装飾の追加、文字領域へのイラスト配置をしない。08の右側イラスト枠を維持。10ページ目の人物枠は既存の院長イラストのみを使い、新しい人物画像を生成・追加しない。文章が収まらない場合は短く書き直し、文字を極端に小さくしない。';
+  const design = '既存の固定テンプレートを使用する前提。全10枚、01→10の順序を維持。1080×1350px、1ページ1枚の縦型画像。白ベース、淡い生成り、やさしい緑、広い余白。各ページで番号、タイトル、本文、予約済みイラスト領域、下部ボックス、フッターの位置とデザインを変えない。テーマごとのレイアウト変更、独自装飾の追加、文字領域へのイラスト配置をしない。08の右側イラスト枠を維持。10ページ目の人物枠は既存の院長イラストのみを使い、新しい人物画像を生成・追加しない。確定済み文章を変更せず、文字領域内で配置・改行を調整する。文字を極端に小さくしない。';
   const STATUS_KEY = 'uemura-instagram-support-status-v1';
   const CLINIC_THEME_KEY = 'uemura-instagram-support-clinic-theme-v1';
   const PROMPT_EDITS_KEY = 'uemura-instagram-support-textbook-prompt-edits-v1';
+  const CONTENT_KEY = 'uemura-instagram-support-textbook-copy-v1';
+  const COPY_START = '【確定掲載文章データ開始】';
+  const COPY_END = '【確定掲載文章データ終了】';
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let selected = 0;
   let completion = Object.fromEntries(themes.map(theme => [theme.pair_id, {textbook:false, acupoint:false}]));
@@ -36,6 +39,55 @@
     const saved = JSON.parse(localStorage.getItem(PROMPT_EDITS_KEY) || '{}');
     promptOverrides = Object.fromEntries(themes.flatMap(theme => typeof saved[theme.pair_id] === 'string' ? [[theme.pair_id, saved[theme.pair_id]]] : []));
   } catch (_) {}
+  let textbookCopies = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONTENT_KEY) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) textbookCopies = saved;
+  } catch (_) {}
+  let activeCopy = null;
+  function cloneCopy(result) {
+    return {pages: JSON.parse(JSON.stringify(result.pages)), caption:result.caption, hashtags:result.hashtags, edited:false};
+  }
+  function isValidCopy(value, generated) {
+    return value && Array.isArray(value.pages) && value.pages.length === 10 && value.pages.every((page, i) => page && typeof page.title === 'string' && Array.isArray(page.fields) && page.fields.length === generated.pages[i].fields.length && page.fields.every((field, j) => field && field.label === generated.pages[i].fields[j].label && typeof field.value === 'string')) && typeof value.caption === 'string' && typeof value.hashtags === 'string';
+  }
+  function persistCopies() {
+    try { localStorage.setItem(CONTENT_KEY, JSON.stringify(textbookCopies)); return true; }
+    catch (_) { $('copyStatus').textContent = '掲載文章をこの端末に保存できませんでした。ストレージの空き容量を確認してください。'; return false; }
+  }
+  function generateCopy(theme, replace = false) {
+    const result = window.miniTextbookCopyGenerator.create(theme.theme);
+    if (!result.ok || result.pages.length !== 10) throw new Error(result.error || '10ページ分の文章を生成できませんでした。');
+    const old = textbookCopies[theme.pair_id];
+    if (!replace && isValidCopy(old, result)) return old;
+    const next = cloneCopy(result);
+    textbookCopies[theme.pair_id] = next;
+    if (!persistCopies()) {
+      if (old) textbookCopies[theme.pair_id] = old; else delete textbookCopies[theme.pair_id];
+      throw new Error('保存できなかったため、生成内容を反映しませんでした。');
+    }
+    return next;
+  }
+  function renderCopyEditor() {
+    const root = $('textbookPages');
+    if (!activeCopy) { root.innerHTML = ''; return; }
+    root.innerHTML = activeCopy.pages.map((page, pageIndex) => `<details class="copy-page" ${pageIndex === 0 ? 'open' : ''}><summary><span>${String(pageIndex + 1).padStart(2, '0')}｜</span><span data-page-summary="${pageIndex}">${esc(page.title)}</span></summary><div class="copy-page-fields"><label class="copy-field">ページ見出し<input type="text" data-page-title="${pageIndex}" value="${esc(page.title)}"></label>${page.fields.map((field, fieldIndex) => `<label class="copy-field">${esc(field.label)}<textarea data-page-field="${pageIndex}" data-field-index="${fieldIndex}" rows="${field.value.length > 100 ? 5 : 3}">${esc(field.value)}</textarea></label>`).join('')}</div></details>`).join('') + `<section class="copy-extras"><h3>投稿文</h3><label class="copy-field">キャプション<textarea data-copy-extra="caption" rows="5">${esc(activeCopy.caption)}</textarea></label><label class="copy-field">ハッシュタグ<textarea data-copy-extra="hashtags" rows="2">${esc(activeCopy.hashtags)}</textarea></label></section>`;
+  }
+  function confirmedCopyBlock(theme, content) {
+    const data = {pages:content.pages.map((page, i) => ({page:String(i + 1).padStart(2, '0'), title:page.title, fields:page.fields.map(field => ({label:field.label, text:field.value}))})), caption:content.caption, hashtags:content.hashtags};
+    return `${COPY_START}\n以下は確定済みの掲載文章・キャプション・ハッシュタグです。画像の該当ページへ掲載文章を一字一句そのまま使用してください。言い換え、要約、追加、削除、順序変更、表記修正を禁止します。文字が収まらない場合も文章を変更せず、既存デザインの文字領域内で配置・改行を調整してください。各ページに対応するデータだけを掲載してください。キャプションとハッシュタグも以下の文字列をそのまま使用し、ハッシュタグは5個を維持してください。\n${JSON.stringify(data, null, 2)}\n${COPY_END}`;
+  }
+  function mergeConfirmedCopy(prompt, theme, content) {
+    const block = confirmedCopyBlock(theme, content), start = prompt.indexOf(COPY_START), end = prompt.indexOf(COPY_END);
+    if (start >= 0 && end >= start) return `${prompt.slice(0, start)}${block}${prompt.slice(end + COPY_END.length)}`;
+    return `${prompt.trimEnd()}\n\n${block}`;
+  }
+  function currentTextbookPrompt(theme, index) {
+    const base = Object.prototype.hasOwnProperty.call(promptOverrides, theme.pair_id) ? promptOverrides[theme.pair_id] : textbookPrompt(theme, index);
+    const merged = mergeConfirmedCopy(base, theme, activeCopy);
+    if (merged !== base) { promptOverrides[theme.pair_id] = merged; try { localStorage.setItem(PROMPT_EDITS_KEY, JSON.stringify(promptOverrides)); } catch (_) {} }
+    return merged;
+  }
   function textbookPrompt(theme, index) {
     const body = sections.map((item, i) => `${String(i + 1).padStart(2, '0')}｜${item[0]}\n役割：${item[1]}\n既存テンプレートの入力項目：${item[2]}`).join('\n\n');
     return `うえむら整体院のInstagram「ミニ教科書」投稿を、次のテーマで制作してください。
@@ -104,7 +156,17 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     $('selectedTitle').textContent = theme.theme;
     $('symptomTag').textContent = `症状：${theme.symptom_label}`;
     $('pointTag').textContent = `対応するツボ：${theme.acupoint}`;
-    $('textbookPrompt').value = Object.prototype.hasOwnProperty.call(promptOverrides, theme.pair_id) ? promptOverrides[theme.pair_id] : textbookPrompt(theme, selected);
+    try {
+      activeCopy = generateCopy(theme);
+      renderCopyEditor();
+      $('copyStatus').textContent = '';
+      $('textbookPrompt').value = currentTextbookPrompt(theme, selected);
+    } catch (error) {
+      activeCopy = null;
+      renderCopyEditor();
+      $('textbookPrompt').value = '';
+      $('copyStatus').textContent = error.message;
+    }
     updateReelPrompt();
   }
   let mode = 'textbook';
@@ -143,6 +205,33 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     try { localStorage.setItem(PROMPT_EDITS_KEY, JSON.stringify(promptOverrides)); }
     catch (_) { $('copyStatus').textContent = '編集内容をこの端末に保存できませんでした。ストレージの空き容量を確認してください。'; }
   });
+  $('textbookPages').addEventListener('input', event => {
+    if (!activeCopy) return;
+    const target = event.target, pageIndex = Number(target.dataset.pageTitle ?? target.dataset.pageField);
+    if (target.dataset.pageTitle !== undefined) {
+      activeCopy.pages[pageIndex].title = target.value;
+      const summary = $('textbookPages').querySelector(`[data-page-summary="${pageIndex}"]`);
+      if (summary) summary.textContent = target.value;
+    } else if (target.dataset.pageField !== undefined) {
+      activeCopy.pages[pageIndex].fields[Number(target.dataset.fieldIndex)].value = target.value;
+    } else if (target.dataset.copyExtra === 'caption' || target.dataset.copyExtra === 'hashtags') {
+      activeCopy[target.dataset.copyExtra] = target.value;
+    } else return;
+    activeCopy.edited = true;
+    textbookCopies[themes[selected].pair_id] = activeCopy;
+    persistCopies();
+    $('textbookPrompt').value = currentTextbookPrompt(themes[selected], selected);
+  });
+  $('regenerateCopy').addEventListener('click', () => {
+    const theme = themes[selected], old = textbookCopies[theme.pair_id];
+    if (old && old.edited && !window.confirm(`Theme${theme.pair_id}の編集済み掲載文章を新しい生成内容で置き換えます。よろしいですか？`)) return;
+    try {
+      activeCopy = generateCopy(theme, true);
+      renderCopyEditor();
+      $('textbookPrompt').value = currentTextbookPrompt(theme, selected);
+      $('copyStatus').textContent = `Theme${theme.pair_id}の掲載文章を再生成しました。`;
+    } catch (error) { $('copyStatus').textContent = error.message; }
+  });
   $('resetTextbookPrompt').addEventListener('click', () => {
     const theme = themes[selected], previous = promptOverrides[theme.pair_id];
     delete promptOverrides[theme.pair_id];
@@ -152,7 +241,7 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
       $('copyStatus').textContent = '元の指示書を保存できませんでした。編集内容は保持しています。';
       return;
     }
-    $('textbookPrompt').value = textbookPrompt(theme, selected);
+    $('textbookPrompt').value = currentTextbookPrompt(theme, selected);
     $('copyStatus').textContent = `Theme${theme.pair_id}の指示書を元の内容に戻しました。`;
   });
   $('clinicTheme').addEventListener('input', event => {
