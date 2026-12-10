@@ -46,10 +46,10 @@
   } catch (_) {}
   let activeCopy = null;
   function cloneCopy(result) {
-    return {pages: JSON.parse(JSON.stringify(result.pages)), caption:result.caption, hashtags:result.hashtags, edited:false};
+    return {pages: JSON.parse(JSON.stringify(result.pages)), edited:false};
   }
   function isValidCopy(value, generated) {
-    return value && Array.isArray(value.pages) && value.pages.length === 10 && value.pages.every((page, i) => page && typeof page.title === 'string' && Array.isArray(page.fields) && page.fields.length === generated.pages[i].fields.length && page.fields.every((field, j) => field && field.label === generated.pages[i].fields[j].label && typeof field.value === 'string')) && typeof value.caption === 'string' && typeof value.hashtags === 'string';
+    return value && Array.isArray(value.pages) && value.pages.length === 10 && value.pages.every((page, i) => page && typeof page.title === 'string' && Array.isArray(page.fields) && page.fields.length === generated.pages[i].fields.length && page.fields.every((field, j) => field && field.label === generated.pages[i].fields[j].label && typeof field.value === 'string'));
   }
   function persistCopies() {
     try { localStorage.setItem(CONTENT_KEY, JSON.stringify(textbookCopies)); return true; }
@@ -59,8 +59,29 @@
     const result = window.miniTextbookCopyGenerator.create(theme.theme);
     if (!result.ok || result.pages.length !== 10) throw new Error(result.error || '10ページ分の文章を生成できませんでした。');
     const old = textbookCopies[theme.pair_id];
-    if (!replace && isValidCopy(old, result)) return old;
+    if (!replace && isValidCopy(old, result)) {
+      if (old.edited !== true && typeof window.miniTextbookCopyGenerator.normalizeGeneratedText === 'function') {
+        const corrected = JSON.parse(JSON.stringify(old));
+        let changed = false;
+        corrected.pages.forEach(page => {
+          const title = window.miniTextbookCopyGenerator.normalizeGeneratedText(page.title);
+          if (title !== page.title) { page.title = title; changed = true; }
+          page.fields.forEach(field => {
+            const value = window.miniTextbookCopyGenerator.normalizeGeneratedText(field.value);
+            if (value !== field.value) { field.value = value; changed = true; }
+          });
+        });
+        if (changed) {
+          textbookCopies[theme.pair_id] = corrected;
+          if (!persistCopies()) textbookCopies[theme.pair_id] = old;
+          else return corrected;
+        }
+      }
+      return old;
+    }
     const next = cloneCopy(result);
+    if (old && typeof old.caption === 'string') next.caption = old.caption;
+    if (old && typeof old.hashtags === 'string') next.hashtags = old.hashtags;
     textbookCopies[theme.pair_id] = next;
     if (!persistCopies()) {
       if (old) textbookCopies[theme.pair_id] = old; else delete textbookCopies[theme.pair_id];
@@ -71,11 +92,11 @@
   function renderCopyEditor() {
     const root = $('textbookPages');
     if (!activeCopy) { root.innerHTML = ''; return; }
-    root.innerHTML = activeCopy.pages.map((page, pageIndex) => `<details class="copy-page" ${pageIndex === 0 ? 'open' : ''}><summary><span>${String(pageIndex + 1).padStart(2, '0')}｜</span><span data-page-summary="${pageIndex}">${esc(page.title)}</span></summary><div class="copy-page-fields"><label class="copy-field">ページ見出し<input type="text" data-page-title="${pageIndex}" value="${esc(page.title)}"></label>${page.fields.map((field, fieldIndex) => `<label class="copy-field">${esc(field.label)}<textarea data-page-field="${pageIndex}" data-field-index="${fieldIndex}" rows="${field.value.length > 100 ? 5 : 3}">${esc(field.value)}</textarea></label>`).join('')}</div></details>`).join('') + `<section class="copy-extras"><h3>投稿文</h3><label class="copy-field">キャプション<textarea data-copy-extra="caption" rows="5">${esc(activeCopy.caption)}</textarea></label><label class="copy-field">ハッシュタグ<textarea data-copy-extra="hashtags" rows="2">${esc(activeCopy.hashtags)}</textarea></label></section>`;
+    root.innerHTML = activeCopy.pages.map((page, pageIndex) => `<details class="copy-page" ${pageIndex === 0 ? 'open' : ''}><summary><span>${String(pageIndex + 1).padStart(2, '0')}｜</span><span data-page-summary="${pageIndex}">${esc(page.title)}</span></summary><div class="copy-page-fields"><label class="copy-field">ページ見出し<input type="text" data-page-title="${pageIndex}" value="${esc(page.title)}"></label>${page.fields.map((field, fieldIndex) => `<label class="copy-field">${esc(field.label)}<textarea data-page-field="${pageIndex}" data-field-index="${fieldIndex}" rows="${field.value.length > 100 ? 5 : 3}">${esc(field.value)}</textarea></label>`).join('')}</div></details>`).join('');
   }
   function confirmedCopyBlock(theme, content) {
-    const data = {pages:content.pages.map((page, i) => ({page:String(i + 1).padStart(2, '0'), title:page.title, fields:page.fields.map(field => ({label:field.label, text:field.value}))})), captionReference:content.caption, hashtagReference:content.hashtags};
-    return `${COPY_START}\npages内の文章は確定済みです。各画像の該当ページへ一字一句そのまま配置し、言い換え、要約、追加、削除、順序変更、表記修正を禁止します。文字が収まらない場合も文章を変更せず、既存デザインの文字領域内で配置・改行を調整してください。captionReferenceとhashtagReferenceは編集可能な参考文です。確定ページの内容をもとに自然な投稿キャプションを作成し、テーマに関連するハッシュタグをちょうど5個作成してください。タイトル全文を機械的に繰り返さないでください。\n${JSON.stringify(data, null, 2)}\n${COPY_END}`;
+    const data = {pages:content.pages.map((page, i) => ({page:String(i + 1).padStart(2, '0'), title:page.title, fields:page.fields.map(field => ({label:field.label, text:field.value}))}))};
+    return `${COPY_START}\npages内の掲載文章は確定済みです。各画像の該当ページへ一字一句そのまま配置し、言い換え、要約、追加、削除、順序変更、表記修正を禁止します。文字が収まらない場合も文章を変更せず、既存デザインの文字領域内で配置・改行を調整してください。確定掲載文章だけを使って投稿キャプションを新しく作成し、テーマに関連するハッシュタグをちょうど5個作成してください。タイトル全文を機械的に繰り返さないでください。\n${JSON.stringify(data, null, 2)}\n${COPY_END}`;
   }
   function mergeConfirmedCopy(prompt, theme, content) {
     const block = confirmedCopyBlock(theme, content), start = prompt.indexOf(COPY_START), end = prompt.indexOf(COPY_END);
@@ -238,8 +259,6 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
       if (summary) summary.textContent = target.value;
     } else if (target.dataset.pageField !== undefined) {
       activeCopy.pages[pageIndex].fields[Number(target.dataset.fieldIndex)].value = target.value;
-    } else if (target.dataset.copyExtra === 'caption' || target.dataset.copyExtra === 'hashtags') {
-      activeCopy[target.dataset.copyExtra] = target.value;
     } else return;
     activeCopy.edited = true;
     textbookCopies[themes[selected].pair_id] = activeCopy;
