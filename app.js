@@ -56,7 +56,7 @@
     catch (_) { $('copyStatus').textContent = '掲載文章をこの端末に保存できませんでした。ストレージの空き容量を確認してください。'; return false; }
   }
   function generateCopy(theme, replace = false) {
-    const result = window.miniTextbookCopyGenerator.create(theme.theme, {pairId:theme.pair_id, symptomLabel:theme.symptom_label, acupoint:theme.acupoint});
+    const result = window.miniTextbookCopyGenerator.create(theme.theme);
     if (!result.ok || result.pages.length !== 10) throw new Error(result.error || '10ページ分の文章を生成できませんでした。');
     const old = textbookCopies[theme.pair_id];
     if (!replace && isValidCopy(old, result)) return old;
@@ -74,8 +74,8 @@
     root.innerHTML = activeCopy.pages.map((page, pageIndex) => `<details class="copy-page" ${pageIndex === 0 ? 'open' : ''}><summary><span>${String(pageIndex + 1).padStart(2, '0')}｜</span><span data-page-summary="${pageIndex}">${esc(page.title)}</span></summary><div class="copy-page-fields"><label class="copy-field">ページ見出し<input type="text" data-page-title="${pageIndex}" value="${esc(page.title)}"></label>${page.fields.map((field, fieldIndex) => `<label class="copy-field">${esc(field.label)}<textarea data-page-field="${pageIndex}" data-field-index="${fieldIndex}" rows="${field.value.length > 100 ? 5 : 3}">${esc(field.value)}</textarea></label>`).join('')}</div></details>`).join('') + `<section class="copy-extras"><h3>投稿文</h3><label class="copy-field">キャプション<textarea data-copy-extra="caption" rows="5">${esc(activeCopy.caption)}</textarea></label><label class="copy-field">ハッシュタグ<textarea data-copy-extra="hashtags" rows="2">${esc(activeCopy.hashtags)}</textarea></label></section>`;
   }
   function confirmedCopyBlock(theme, content) {
-    const data = {pages:content.pages.map((page, i) => ({page:String(i + 1).padStart(2, '0'), title:page.title, fields:page.fields.map(field => ({label:field.label, text:field.value}))})), caption:content.caption, hashtags:content.hashtags};
-    return `${COPY_START}\n以下は確定済みの掲載文章・キャプション・ハッシュタグです。画像の該当ページへ掲載文章を一字一句そのまま使用してください。言い換え、要約、追加、削除、順序変更、表記修正を禁止します。文字が収まらない場合も文章を変更せず、既存デザインの文字領域内で配置・改行を調整してください。各ページに対応するデータだけを掲載してください。キャプションとハッシュタグも以下の文字列をそのまま使用し、ハッシュタグは5個を維持してください。\n${JSON.stringify(data, null, 2)}\n${COPY_END}`;
+    const data = {pages:content.pages.map((page, i) => ({page:String(i + 1).padStart(2, '0'), title:page.title, fields:page.fields.map(field => ({label:field.label, text:field.value}))})), captionReference:content.caption, hashtagReference:content.hashtags};
+    return `${COPY_START}\npages内の文章は確定済みです。各画像の該当ページへ一字一句そのまま配置し、言い換え、要約、追加、削除、順序変更、表記修正を禁止します。文字が収まらない場合も文章を変更せず、既存デザインの文字領域内で配置・改行を調整してください。captionReferenceとhashtagReferenceは編集可能な参考文です。確定ページの内容をもとに自然な投稿キャプションを作成し、テーマに関連するハッシュタグをちょうど5個作成してください。タイトル全文を機械的に繰り返さないでください。\n${JSON.stringify(data, null, 2)}\n${COPY_END}`;
   }
   function mergeConfirmedCopy(prompt, theme, content) {
     const block = confirmedCopyBlock(theme, content), start = prompt.indexOf(COPY_START), end = prompt.indexOf(COPY_END);
@@ -89,7 +89,9 @@
     refreshed = refreshed.replace(oldImageRequest, newImageRequest);
     refreshed = refreshed.replace('【最優先：実際の投稿用画像を生成】', '【最優先：確定原稿を使って実画像を生成】');
     const obsoleteOutputs = ['1. 01〜10の実際の完成画像。各画像に対応する完成原稿（タイトル・本文・短い補足）を反映してください。','2. 各ページの画像生成用指示文。日本語の文字を指定どおり配置し、文字化けや余計な文字を避けてください。これは実画像10枚の生成に代わるものではありません。','3. 投稿キャプション。','4. ハッシュタグをちょうど5個。','原稿、画像生成用指示文、または重複する内容一覧だけを返して作業を終了しないでください。まず実画像10枚を生成し、キャプションとハッシュタグも揃えてください。'].join('\n');
-    refreshed = refreshed.replace(obsoleteOutputs, '確定キャプション、確定ハッシュタグ5個、01〜10の完成画像10枚だけを成果物とします。ページごとの原稿一覧や画像生成用指示文は出力せず、確定済みの文章をそのまま使用してください。アプリ画面・タブ・ボタン・スマートフォン画面などのUIを投稿画像に描画しないでください。');
+    refreshed = refreshed.replace(obsoleteOutputs, '成果物は、確定文章を使った01〜10の完成画像10枚、確定文章をもとに新しく作成する自然なキャプション、テーマに関連するハッシュタグ5個です。ページごとの原稿一覧や画像生成用指示文は出力せず、確定済みのページ文章をそのまま使用してください。アプリ画面・タブ・ボタン・スマートフォン画面などのUIを投稿画像に描画しないでください。');
+    const previousOutputs = ['1. 確定キャプション','2. 確定ハッシュタグ5個','3. 01〜10の完成画像10枚','ページごとの原稿一覧や画像生成用指示文は出力しないでください。アプリの操作画面、タブ、ボタン、スマートフォン画面、UIを投稿画像に描画しないでください。'].join('\n');
+    refreshed = refreshed.replace(previousOutputs, '1. 確定文章を使った01〜10の完成画像10枚\n2. 確定文章の内容をもとに作成した自然な投稿キャプション\n3. テーマに関連するハッシュタグ5個\nページごとの原稿一覧や画像生成用指示文は出力せず、アプリ画面・タブ・ボタン・スマートフォン画面などのUIを投稿画像に描画しないでください。');
     refreshed = refreshed.replace('この会話で承認済み見本画像を参照できるか、画像生成を始める前に確認してください。見本が添付・参照できない場合は、その事実を明記してから、この指示書に記載した固定デザイン仕様に従って制作してください。見本を確認したと偽らないでください。', '画像生成前に見本画像を確認してください。参照できない場合は生成を止め、見本画像の添付を依頼してください。');
     refreshed = refreshed.replace('文章が収まらない場合は短く書き直し、文字を極端に小さくしない。', '確定文章は書き直さず、既存の文字領域内で配置や改行を調整する。文字を極端に小さくしない。');
     const headingReplacements = [
@@ -127,9 +129,9 @@
 一度に10枚を生成できない場合は、01〜05、06〜10などに分け、全10枚の生成が終わるまで続けてください。生成できた画像枚数とページ番号を最後に照合し、10枚すべてが揃う前に完了扱いにしないでください。画像生成機能が利用できない場合に限り、実画像を生成できなかったことを明記し、生成済みと偽らないでください。
 
 【依頼する成果物】
-1. 確定キャプション
-2. 確定ハッシュタグ5個
-3. 01〜10の完成画像10枚
+1. 確定文章と既存テンプレートを使った、01〜10の完成画像10枚
+2. 確定文章の内容をもとに作成した自然な投稿キャプション
+3. テーマに関連するハッシュタグ5個
 ページごとの原稿一覧や画像生成用指示文は出力しないでください。アプリの操作画面、タブ、ボタン、スマートフォン画面、UIを投稿画像に描画しないでください。
 
 【ページ構成（順番・役割を固定）】
