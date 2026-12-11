@@ -50,13 +50,18 @@ set search_path = pg_catalog
 as $$
 declare
   item record;
+  item_count integer;
   owner_id uuid := 'ddf22f8c-da05-4df1-9cf4-dba01a788d85'::uuid;
   saved public.post_creation_status;
 begin
   if auth.uid() is distinct from owner_id then
     raise exception 'not authorized' using errcode = '42501';
   end if;
-  if jsonb_typeof(p_status) <> 'object' or jsonb_object_length(p_status) > 30 then
+  if jsonb_typeof(p_status) is distinct from 'object' then
+    raise exception 'invalid migration payload' using errcode = '22023';
+  end if;
+  select count(*) into item_count from jsonb_object_keys(p_status);
+  if item_count > 30 then
     raise exception 'invalid migration payload' using errcode = '22023';
   end if;
   for item in select key, value from jsonb_each(p_status) loop
@@ -68,13 +73,13 @@ begin
     end if;
     insert into public.post_creation_status as current_status(user_id, theme_id, textbook_done, acupoint_done)
       values (owner_id, item.key, coalesce((item.value->>'textbook_done')::boolean,false), coalesce((item.value->>'acupoint_done')::boolean,false))
-    on conflict (user_id, theme_id) do update set
+    on conflict on constraint post_creation_status_pkey do update set
       textbook_done = current_status.textbook_done or excluded.textbook_done,
       acupoint_done = current_status.acupoint_done or excluded.acupoint_done,
       updated_at = clock_timestamp()
     returning * into saved;
   end loop;
-  return query select * from public.post_creation_status where user_id = owner_id order by theme_id;
+  return query select status.* from public.post_creation_status as status where status.user_id = owner_id order by status.theme_id;
 end;
 $$;
 
@@ -111,7 +116,7 @@ begin
       values (owner_id, p_theme_id,
         case when p_status_kind = 'textbook' then p_is_done else false end,
         case when p_status_kind = 'acupoint' then p_is_done else false end)
-    on conflict (user_id, theme_id) do nothing
+    on conflict on constraint post_creation_status_pkey do nothing
     returning * into saved;
     if found then
       return query select saved.theme_id, saved.textbook_done, saved.acupoint_done, saved.updated_at, true;

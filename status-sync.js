@@ -44,6 +44,18 @@
   function signedInForOwner() { return !!session?.user?.id && session.user.id.toLowerCase() === String(cfg.ownerUserId || '').toLowerCase(); }
   function isAdopted() { try { return localStorage.getItem(syncedKey) === session?.user?.id; } catch (_) { return false; } }
   function savePending() { try { localStorage.setItem(pendingKey, JSON.stringify(pending)); return true; } catch (_) { setMessage('未同期の変更を端末に保存できません。空き容量を確認してください。', 'error'); return false; } }
+  function archivePendingSnapshot(snapshot) {
+    try {
+      const prior = JSON.parse(localStorage.getItem(conflictBackupKey) || '[]');
+      const archive = Array.isArray(prior) ? prior : Object.keys(prior || {}).length ? [{archivedAt:'previous-format', entries:prior}] : [];
+      archive.push({archivedAt:new Date().toISOString(), userId:session?.user?.id || null, entries:snapshot});
+      localStorage.setItem(conflictBackupKey, JSON.stringify(archive));
+      return true;
+    } catch (_) {
+      setMessage('保留変更を安全に退避できません。端末データを保持して競合を残しています。', 'error');
+      return false;
+    }
+  }
   function markAdopted() { localStorage.setItem(syncedKey, session.user.id); initialDecisionRequired = false; }
   function renderControls() {
     const loggedIn = signedInForOwner();
@@ -107,21 +119,25 @@
         setMessage('初回同期です。スマホ側の既存状況を守るため、作成済み状況のクラウド統合か、クラウド状態の適用を選んでください。', 'pending');
       } else {
         initialDecisionRequired = false;
-        let recoveredLocalDifference = false;
+        let removedResolvedPending = false, archiveFailed = false;
         Object.entries(pending).forEach(([key, item]) => {
           const [id, kind] = key.split(':');
-          if (remoteRows.get(id)?.[kind === 'textbook' ? 'textbook_done' : 'acupoint_done'] === item.done) delete pending[key];
-        });
-        themeIds.forEach(id => ['textbook','acupoint'].forEach(kind => {
-          const key = `${id}:${kind}`;
-          if (!pending[key] && local[id][kind] !== cloud[id][kind]) {
-            pending[key] = {done:local[id][kind], expectedUpdatedAt:remoteRows.get(id)?.updated_at || null, conflict:true};
-            recoveredLocalDifference = true;
+          const row = remoteRows.get(id), field = kind === 'textbook' ? 'textbook_done' : 'acupoint_done';
+          const cloudValue = row?.[field] === true;
+          if (cloudValue === (item.done === true)) {
+            delete pending[key];
+            removedResolvedPending = true;
+          } else if (item.conflict === true && item.expectedValue === undefined && item.expectedUpdatedAt && row?.updated_at === item.expectedUpdatedAt) {
+            if (archivePendingSnapshot({[key]:item})) {
+              delete pending[key];
+              removedResolvedPending = true;
+            } else archiveFailed = true;
           }
-        }));
-        if (recoveredLocalDifference || Object.keys(pending).length) savePending();
+        });
+        if (removedResolvedPending) savePending();
         app.applyCompletion(overlayPending(cloud), true);
-        if (Object.values(pending).some(item => item.conflict === true)) setMessage('端末間で同じ項目が変更されました。再適用するか、クラウド状態を採用してください。', 'pending');
+        if (archiveFailed) setMessage('古い保留変更を退避できません。クラウドと端末の状態を保持して競合を残しています。', 'error');
+        else if (Object.values(pending).some(item => item.conflict === true)) setMessage('同じ項目が別端末で変更されました。保留変更は保持されています。', 'pending');
         else if (pendingSummary()) setMessage(pendingSummary(), 'pending');
         else setMessage('同期済みです。');
         if (Object.keys(pending).length) await retryPending({quiet:true});
@@ -188,8 +204,11 @@
       renderControls();
     } catch (error) { setMessage(`クラウド状態を取得できません。端末データは保持しています。${error?.message ? ` (${error.message})` : ''}`, 'error'); }
   }
-  async function sendChange(key, item) {
+  async function sendChange(key, item, retryUnchangedField = true) {
     const [themeId, kind] = key.split(':');
+    const field = kind === 'textbook' ? 'textbook_done' : 'acupoint_done';
+    if (pending[key] && pending[key] !== item) return true;
+    if (item.expectedValue === undefined) item.expectedValue = !item.done;
     const {data, error} = await client.rpc('set_post_creation_status', {
       p_theme_id:themeId, p_status_kind:kind, p_is_done:item.done === true,
       p_expected_updated_at:item.expectedUpdatedAt || null
@@ -197,7 +216,32 @@
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
     if (!row || row.applied !== true) {
-      if (row) remoteRows.set(themeId, row);
+      if (row) {
+        remoteRows.set(themeId, row);
+        if (pending[key] && pending[key] !== item) {
+          const latest = pending[key];
+          if (row[field] === latest.done) delete pending[key];
+          else {
+            latest.expectedUpdatedAt = row.updated_at;
+            latest.expectedValue = row[field] === true;
+            latest.conflict = false;
+          }
+          savePending();
+          renderControls();
+          return false;
+        }
+        if (row[field] === item.done) {
+          if (pending[key] === item) delete pending[key];
+          savePending();
+          renderControls();
+          return true;
+        }
+        if (retryUnchangedField && row[field] === item.expectedValue) {
+          item.expectedUpdatedAt = row.updated_at;
+          if (pending[key] === item) savePending();
+          return sendChange(key, item, false);
+        }
+      }
       item.conflict = true;
       pending[key] = item;
       savePending();
@@ -207,7 +251,10 @@
     }
     remoteRows.set(themeId, row);
     if (pending[key] === item) delete pending[key];
-    else if (pending[key]) pending[key].expectedUpdatedAt = row.updated_at;
+    else if (pending[key]) {
+      pending[key].expectedUpdatedAt = row.updated_at;
+      pending[key].expectedValue = row[field] === true;
+    }
     if (!savePending()) {
       renderControls();
       return;
@@ -234,7 +281,10 @@
       const rows = await getRows(); rowState(rows);
       Object.keys(pending).forEach(key => { pending[key].conflict = false; });
       for (const [key, item] of Object.entries(pending)) {
-        item.expectedUpdatedAt = remoteRows.get(key.split(':')[0])?.updated_at || null;
+        const [themeId, kind] = key.split(':');
+        const row = remoteRows.get(themeId), field = kind === 'textbook' ? 'textbook_done' : 'acupoint_done';
+        item.expectedUpdatedAt = row?.updated_at || null;
+        item.expectedValue = row?.[field] === true;
         if (!(await sendChange(key, item))) return;
       }
       setMessage('保留していた端末変更をクラウドへ反映しました。');
@@ -245,7 +295,7 @@
     if (!window.confirm('保留中の端末変更を同期対象から外し、クラウド状態を適用します。端末バックアップは残ります。続けますか？')) return;
     try {
       const rows = await getRows(), cloud = rowState(rows);
-      localStorage.setItem(conflictBackupKey, JSON.stringify(pending));
+      if (!archivePendingSnapshot(pending)) return;
       pending = {}; savePending();
       markAdopted(); app.applyCompletion(cloud, true);
       setMessage('クラウド状態を適用しました。保存済み端末バックアップは残しています。');
@@ -306,7 +356,8 @@
         return;
       }
       const key = `${themeId}:${statusKind}`;
-      pending[key] = {done:isDone === true, expectedUpdatedAt:remoteRows.get(themeId)?.updated_at || null, conflict:false};
+      const row = remoteRows.get(themeId), field = statusKind === 'textbook' ? 'textbook_done' : 'acupoint_done';
+      pending[key] = {done:isDone === true, expectedUpdatedAt:row?.updated_at || null, expectedValue:row?.[field] === true, conflict:false};
       if (!savePending()) { renderControls(); return; }
       setMessage('作成状況を保存し、Supabaseへ同期しています…', 'pending');
       renderControls();
