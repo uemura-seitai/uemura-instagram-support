@@ -187,12 +187,14 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
     $('themeList').innerHTML = themes.map((theme, i) => ({theme, i})).filter(({theme, i}) => !query || `${String(i + 1).padStart(2, '0')} ${theme.theme} ${theme.symptom_label} ${theme.acupoint}`.toLocaleLowerCase().includes(query)).map(({theme, i}) => {
       const state = completion[theme.pair_id], done = Number(state.textbook) + Number(state.acupoint);
       const tone = done === 2 ? 'both-done' : done === 1 ? 'one-done' : 'none-done';
-      return `<article class="theme-card ${tone}${i === selected ? ' selected' : ''}"><button class="theme-select" type="button" data-index="${i}" aria-current="${i === selected ? 'true' : 'false'}"><span class="theme-number">${String(i + 1).padStart(2, '0')}</span><span class="theme-title">${esc(theme.theme)}</span></button><div class="completion-controls"><label><input type="checkbox" data-complete="textbook" data-pair="${theme.pair_id}" ${state.textbook ? 'checked' : ''}>ミニ教科書 <small>${state.textbook ? '済' : '未'}</small></label><label><input type="checkbox" data-complete="acupoint" data-pair="${theme.pair_id}" ${state.acupoint ? 'checked' : ''}>ツボリール <small>${state.acupoint ? '済' : '未'}</small></label></div></article>`;
+      const locked = window.postStatusSync && !window.postStatusSync.canEdit() ? 'disabled' : '';
+      return `<article class="theme-card ${tone}${i === selected ? ' selected' : ''}"><button class="theme-select" type="button" data-index="${i}" aria-current="${i === selected ? 'true' : 'false'}"><span class="theme-number">${String(i + 1).padStart(2, '0')}</span><span class="theme-title">${esc(theme.theme)}</span></button><div class="completion-controls"><label><input type="checkbox" data-complete="textbook" data-pair="${theme.pair_id}" ${state.textbook ? 'checked' : ''} ${locked}>ミニ教科書 <small>${state.textbook ? '済' : '未'}</small></label><label><input type="checkbox" data-complete="acupoint" data-pair="${theme.pair_id}" ${state.acupoint ? 'checked' : ''} ${locked}>ツボリール <small>${state.acupoint ? '済' : '未'}</small></label></div></article>`;
     }).join('');
     $('themeList').querySelectorAll('.theme-select').forEach(button => button.addEventListener('click', () => { selected = Number(button.dataset.index); renderList($('themeSearch').value); renderSelection(); }));
     $('themeList').querySelectorAll('[data-complete]').forEach(input => input.addEventListener('change', () => {
       completion[input.dataset.pair][input.dataset.complete] = input.checked;
       try { localStorage.setItem(STATUS_KEY, JSON.stringify(completion)); } catch (_) {}
+      window.postStatusSync?.statusChanged(input.dataset.pair, input.dataset.complete, input.checked);
       renderList($('themeSearch').value);
     }));
   }
@@ -296,5 +298,14 @@ ${prohibited} 強い胸痛、または急激に起きた強い息苦しさがあ
   $('copyTextbook').addEventListener('click', () => copy($('textbookPrompt').value, 'copyStatus'));
   $('copyTextbookBottom').addEventListener('click', () => copy($('textbookPrompt').value, 'copyStatus'));
   $('copyReel').addEventListener('click', () => copy($('reelPrompt').value, 'reelCopyStatus'));
+  function applySyncedCompletion(next, persist) {
+    completion = Object.fromEntries(themes.map(theme => [theme.pair_id, {
+      textbook:next?.[theme.pair_id]?.textbook === true,
+      acupoint:next?.[theme.pair_id]?.acupoint === true
+    }]));
+    if (persist) { try { localStorage.setItem(STATUS_KEY, JSON.stringify(completion)); } catch (_) {} }
+    renderList($('themeSearch').value);
+  }
   renderList(); renderSelection();
+  window.postStatusSync?.init({getCompletion:() => completion, applyCompletion:applySyncedCompletion, renderList:() => renderList($('themeSearch').value)});
 })();
